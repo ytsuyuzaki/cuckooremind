@@ -39,6 +39,7 @@ Route::middleware([
 
     Route::middleware('system-admin')->prefix('system/updates')->name('system-updates.')->group(function () {
         Route::get('/', [SystemUpdateController::class, 'index'])->name('index');
+        Route::post('notifications', [SystemUpdateController::class, 'notifications'])->name('notifications');
         Route::post('refresh', [SystemUpdateController::class, 'refresh'])->middleware('throttle:6,1')->name('refresh');
         Route::get('status', [SystemUpdateController::class, 'status'])->name('status');
         Route::get('backup/environment', [SystemUpdateController::class, 'downloadEnvironment'])->name('backup.environment');

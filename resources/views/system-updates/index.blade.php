@@ -36,6 +36,19 @@
             @endif
         </section>
 
+        <form method="POST" action="{{ route('system-updates.notifications') }}" class="space-y-4 rounded-lg bg-white p-6 text-sm shadow">
+            @csrf
+            <h2 class="text-lg font-semibold text-gray-900">アップデート通知</h2>
+            <input type="hidden" name="enabled" value="0">
+            <label class="flex items-center gap-2">
+                <x-checkbox name="enabled" value="1" :checked="auth()->user()->update_notification_enabled" />
+                新しいバージョンの公開をメールで通知する
+            </label>
+            <p class="break-all">通知先：{{ auth()->user()->email }}</p>
+            <p>最終通知：{{ $lastNotification ? $lastNotification->version.'（'.$lastNotification->sent_at->format('Y/m/d H:i').'）' : '未送信' }}</p>
+            <x-button>設定を保存</x-button>
+        </form>
+
         <section class="rounded-lg bg-white p-6 shadow">
             <h2 class="text-lg font-semibold text-gray-900">更新前診断</h2>
             <ul class="mt-4 divide-y divide-gray-100">

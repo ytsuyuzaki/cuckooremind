@@ -2,9 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Models\User;
-use App\Notifications\ApplicationUpdateAvailable;
-use App\Services\Updates\GitHubReleaseService;
+use App\Services\Updates\UpdateNotificationService;
 use Illuminate\Console\Command;
 
 class NotifyApplicationUpdate extends Command
@@ -13,16 +11,8 @@ class NotifyApplicationUpdate extends Command
 
     protected $description = 'CuckooRemind の更新を確認してシステム管理者に通知します';
 
-    public function handle(GitHubReleaseService $releases): int
+    public function handle(UpdateNotificationService $notifications): int
     {
-        $release = $releases->availableUpdate(true);
-
-        if ($release !== null) {
-            User::query()->where('is_system_admin', true)->eachById(
-                fn (User $admin) => $admin->notify(new ApplicationUpdateAvailable($release['version']))
-            );
-        }
-
-        return self::SUCCESS;
+        return $notifications->send() ? self::SUCCESS : self::FAILURE;
     }
 }

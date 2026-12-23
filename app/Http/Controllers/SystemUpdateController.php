@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\UpdateNotification;
 use App\Services\Updates\ApplicationUpdater;
 use App\Services\Updates\GitHubReleaseService;
 use App\Services\Updates\ReleaseNotesRenderer;
@@ -35,12 +36,24 @@ class SystemUpdateController extends Controller
         }
 
         return view('system-updates.index', [
+            'lastNotification' => UpdateNotification::where('user_id', auth()->id())
+                ->where('status', 'sent')->latest('sent_at')->first(),
             'releases' => $items,
             'availableUpdate' => $items && version_compare(ltrim($items[0]['version'], 'vV'), ltrim(cuckooremind_version(), 'vV'), '>') ? $items[0] : null,
             'state' => $state->get(),
             'error' => $error,
             'environmentChecks' => $updater->environmentChecks((int) ($items[0]['assets'][0]['size'] ?? 0)),
         ]);
+    }
+
+    public function notifications(Request $request): RedirectResponse
+    {
+        $request->validate(['enabled' => ['required', 'boolean']]);
+        $admin = $request->user();
+        $admin->update_notification_enabled = $request->boolean('enabled');
+        $admin->save();
+
+        return redirect()->route('system-updates.index')->with('success', 'メール通知設定を保存しました。');
     }
 
     public function refresh(GitHubReleaseService $releases): RedirectResponse

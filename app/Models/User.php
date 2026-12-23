@@ -49,6 +49,7 @@ class User extends Authenticatable implements MustVerifyEmail
     protected $casts = [
         'email_verified_at' => 'datetime',
         'is_system_admin' => 'boolean',
+        'update_notification_enabled' => 'boolean',
     ];
 
     /**
