@@ -46,6 +46,31 @@ class SendReminderMailTest extends TestCase
         $this->assertTrue($reminder->fresh()->compleded_at->equalTo(now()->copy()->second(0)));
     }
 
+    public function test_due_daily_reminder_is_sent_on_the_scheduled_minute(): void
+    {
+        $this->travelTo(now()->create(2026, 3, 30, 10, 0, 34));
+
+        Notification::fake();
+
+        $team = Team::factory()->create();
+        $reminder = Reminder::query()->create([
+            'team_id' => $team->id,
+            'title' => '毎日のリマインド',
+            'description' => null,
+            'time' => '10:00',
+            'to' => 'daily@example.com',
+            'type' => 'day:1',
+        ]);
+        $reminder->forceFill(['updated_at' => '2026-03-30 08:00:00']);
+        $reminder->timestamps = false;
+        $reminder->save();
+
+        $this->artisan('app:send')->assertExitCode(0);
+
+        Notification::assertSentOnDemandTimes(SendMail::class, 1);
+        $this->assertTrue($reminder->fresh()->compleded_at->equalTo(now()->copy()->second(0)));
+    }
+
     public function test_non_due_and_already_completed_reminders_are_not_sent(): void
     {
         $this->travelTo(now()->create(2026, 3, 30, 10, 0, 34));
