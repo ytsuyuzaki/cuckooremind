@@ -94,6 +94,61 @@ class ReminderTest extends TestCase
         $this->assertNull($reminder->next_send);
     }
 
+    public function test_next_send_for_monthly_reminder_clamps_day_to_last_day_of_short_month(): void
+    {
+        $this->travelTo(Carbon::create(2026, 2, 15, 9, 0, 0));
+
+        $reminder = $this->makeReminder([
+            'time' => '10:00',
+            'type' => 'month:31',
+            'updated_at' => '2026-02-01 08:00:00',
+        ]);
+
+        $this->assertTrue($reminder->next_send->equalTo(Carbon::create(2026, 2, 28, 10, 0, 0)));
+
+        $this->travelTo(Carbon::create(2024, 2, 15, 9, 0, 0));
+
+        $leapYearReminder = $this->makeReminder([
+            'time' => '10:00',
+            'type' => 'month:31',
+            'updated_at' => '2024-02-01 08:00:00',
+        ]);
+
+        $this->assertTrue($leapYearReminder->next_send->equalTo(Carbon::create(2024, 2, 29, 10, 0, 0)));
+    }
+
+    public function test_next_send_for_monthly_reminder_moves_to_clamped_day_in_next_month_when_current_month_is_past_update(): void
+    {
+        $this->travelTo(Carbon::create(2026, 2, 28, 10, 0, 0));
+
+        $reminder = $this->makeReminder([
+            'time' => '10:00',
+            'type' => 'month:31',
+            'updated_at' => '2026-02-28 11:00:00',
+        ]);
+
+        $this->assertTrue($reminder->next_send->equalTo(Carbon::create(2026, 3, 31, 10, 0, 0)));
+    }
+
+    public function test_next_send_for_recurring_reminders_zeroes_seconds_and_microseconds(): void
+    {
+        $this->travelTo(Carbon::create(2026, 3, 30, 10, 0, 45)->microseconds(123456));
+
+        foreach (['day:1', 'week:1', 'month:30', 'once:2026-03-30'] as $type) {
+            $reminder = $this->makeReminder([
+                'time' => '10:00',
+                'type' => $type,
+                'updated_at' => '2026-03-30 08:00:00',
+            ]);
+
+            $this->assertSame(
+                '2026-03-30 10:00:00.000000',
+                $reminder->next_send->format('Y-m-d H:i:s.u'),
+                "Unexpected next_send for {$type}"
+            );
+        }
+    }
+
     private function makeReminder(array $attributes): Reminder
     {
         $reminder = new Reminder;

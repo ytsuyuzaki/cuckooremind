@@ -41,9 +41,8 @@ class Reminder extends Model
     protected function repeatText(): Attribute
     {
         return Attribute::make(
-            get: function (mixed $value, array $attributes) {
-                $type = $attributes['type'];
-                [$key, $value] = explode(':', $type);
+            get: function (mixed $value, array $attributes): string {
+                [$key, $typeValue] = $this->parseRepeatType((string) $attributes['type']);
 
                 if ($key === 'day') {
                     return '毎日';
@@ -51,7 +50,7 @@ class Reminder extends Model
 
                 if ($key === 'week') {
                     $weeks = ['日', '月', '火', '水', '木', '金', '土'];
-                    $nums = explode(',', $value);
+                    $nums = explode(',', $typeValue);
 
                     $array = [];
                     foreach ($nums as $num) {
@@ -61,15 +60,15 @@ class Reminder extends Model
                     return '毎週'.implode(',', $array).'曜日';
                 }
                 if ($key === 'month') {
-                    return '毎月'.$value.'日';
+                    return '毎月'.$typeValue.'日';
                 }
                 if ($key === 'once') {
-                    $date = now()->createFromFormat('Y-m-d', $value);
+                    $date = now()->createFromFormat('Y-m-d', $typeValue);
 
                     return $date->format('Y年m月d日');
                 }
 
-                return $type;
+                return (string) $attributes['type'];
             },
         );
     }
@@ -77,52 +76,77 @@ class Reminder extends Model
     protected function nextSend(): Attribute
     {
         return Attribute::make(
-            get: function (mixed $value, array $attributes) {
-                [$hour, $min] = array_map('intval', explode(':', $attributes['time']));
+            get: function (mixed $value, array $attributes): ?Carbon {
+                [$hour, $minute] = array_map('intval', explode(':', (string) $attributes['time']));
+                [$type, $typeValue] = $this->parseRepeatType((string) $attributes['type']);
 
-                $date = now();
-                $date->hour = $hour;
-                $date->minute = $min;
+                $date = now()->setTime($hour, $minute, 0, 0);
+                $updatedAt = isset($attributes['updated_at']) ? Carbon::parse($attributes['updated_at']) : null;
 
-                $type = $attributes['type'];
-                [$key, $value] = explode(':', $type);
-
-                if ($key === 'day') {
-                    if ($date < $attributes['updated_at']) {
-                        $date->addDay();
-                    }
-                }
-                if ($key === 'week') {
-                    $nums = explode(',', $value);
-                    $array = [];
-                    foreach ($nums as $num) {
-                        $copyDate = $date->clone();
-                        $copyDate->weekday((int) $num);
-                        if ($copyDate < $attributes['updated_at']) {
-                            $copyDate->addWeek();
-                        }
-                        $array[] = $copyDate;
-                    }
-                    $date = collect($array)->min();
-                }
-                if ($key === 'month') {
-                    $date->day = (int) $value;
-                    if ($date < $attributes['updated_at']) {
-                        $date->addMonth();
-                    }
-                }
-                if ($key === 'once') {
-                    $date = Carbon::createFromFormat('Y-m-d', $value);
-                    $date->hour = $hour;
-                    $date->minute = $min;
-                    $date->second = 0;
-                    if ($date <= $attributes['compleded_at']) {
-                        return null;
-                    }
-                }
-
-                return $date;
+                return match ($type) {
+                    'day' => $this->nextDaySend($date, $updatedAt),
+                    'week' => $this->nextWeekSend($date, $typeValue, $updatedAt),
+                    'month' => $this->nextMonthSend($date, (int) $typeValue, $updatedAt),
+                    'once' => $this->nextOnceSend($date, $typeValue, $attributes['compleded_at'] ?? null),
+                    default => $date,
+                };
             },
         );
+    }
+
+    /** @return array{0: string, 1: string} */
+    private function parseRepeatType(string $type): array
+    {
+        return array_pad(explode(':', $type, 2), 2, '');
+    }
+
+    private function nextDaySend(Carbon $date, ?Carbon $updatedAt): Carbon
+    {
+        if ($updatedAt !== null && $date->lessThan($updatedAt)) {
+            $date->addDay();
+        }
+
+        return $date;
+    }
+
+    private function nextWeekSend(Carbon $date, string $weekdays, ?Carbon $updatedAt): Carbon
+    {
+        $candidates = [];
+        foreach (explode(',', $weekdays) as $weekday) {
+            $candidate = $date->copy()->weekday((int) $weekday);
+            if ($updatedAt !== null && $candidate->lessThan($updatedAt)) {
+                $candidate->addWeek();
+            }
+            $candidates[] = $candidate;
+        }
+
+        return collect($candidates)->min() ?? $date;
+    }
+
+    private function nextMonthSend(Carbon $date, int $day, ?Carbon $updatedAt): Carbon
+    {
+        $this->setClampedDay($date, $day);
+        if ($updatedAt !== null && $date->lessThan($updatedAt)) {
+            $this->setClampedDay($date->addMonthNoOverflow(), $day);
+        }
+
+        return $date;
+    }
+
+    private function setClampedDay(Carbon $date, int $day): void
+    {
+        $date->day = min(max($day, 1), $date->daysInMonth);
+    }
+
+    private function nextOnceSend(Carbon $date, string $scheduledDate, mixed $completedAt): ?Carbon
+    {
+        $scheduled = Carbon::createFromFormat('!Y-m-d', $scheduledDate);
+        $scheduled->setTime($date->hour, $date->minute, 0, 0);
+
+        if ($completedAt !== null && $scheduled->lessThanOrEqualTo(Carbon::parse($completedAt))) {
+            return null;
+        }
+
+        return $scheduled;
     }
 }
