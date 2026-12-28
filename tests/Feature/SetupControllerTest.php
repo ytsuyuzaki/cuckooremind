@@ -110,4 +110,39 @@ class SetupControllerTest extends TestCase
 
         Event::assertDispatched(Registered::class, fn (Registered $event) => $event->user === $user);
     }
+
+    public function test_setup_store_is_rejected_when_initial_setup_is_already_finished(): void
+    {
+        config(['app.setup' => false]);
+
+        $writer = $this->mock(WriteDotenvService::class);
+        $writer->shouldNotReceive('setValue');
+        Artisan::shouldReceive('call')->never();
+
+        $this->post(route('setup.store'))->assertNotFound();
+    }
+
+    public function test_user_store_rejects_account_creation_after_initial_user_exists(): void
+    {
+        Event::fake();
+        User::factory()->create(['email' => 'admin@example.com']);
+
+        $creator = $this->mock(CreatesNewUsers::class);
+        $creator->shouldNotReceive('create');
+
+        $guard = $this->mock(StatefulGuard::class);
+        $guard->shouldNotReceive('login');
+
+        $this->post(route('setup.user.store'), [
+            'name' => 'Attacker',
+            'email' => 'attacker@example.com',
+            'password' => 'password',
+            'password_confirmation' => 'password',
+        ])->assertForbidden();
+
+        $this->assertGuest();
+        $this->assertDatabaseCount('users', 1);
+        $this->assertDatabaseMissing('users', ['email' => 'attacker@example.com']);
+        Event::assertNotDispatched(Registered::class);
+    }
 }

@@ -9,6 +9,7 @@ use Illuminate\Contracts\Auth\StatefulGuard;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
 use Laravel\Fortify\Contracts\RegisterResponse;
@@ -34,6 +35,8 @@ class SetupController extends Controller
 
     public function store(Request $request)
     {
+        abort_if(! config('app.setup'), 404);
+
         $host = getenv('HTTP_HOST');
         $url = (getenv('HTTPS') ? 'https' : 'http').'://'.$host;
         $email = 'cuckoo@'.$host;
@@ -70,7 +73,13 @@ class SetupController extends Controller
             ]);
         }
 
-        event(new Registered($user = $creator->create($request->all())));
+        $user = DB::transaction(function () use ($creator, $request) {
+            abort_if(User::query()->exists(), 403);
+
+            return $creator->create($request->all());
+        });
+
+        event(new Registered($user));
 
         $this->guard->login($user);
 
