@@ -270,6 +270,80 @@ class ReminderControllerTest extends TestCase
         );
     }
 
+    public function test_store_and_update_validate_required_fields_and_type_specific_fields(): void
+    {
+        $user = $this->createUserWithCurrentTeam();
+        $reminder = $this->createReminder($user->currentTeam);
+
+        $this->actingAs($user)->post(route('reminders.store'), [])
+            ->assertSessionHasErrors(['title', 'time', 'to', 'type_mode']);
+
+        $this->actingAs($user)->post(route('reminders.store'), [
+            'title' => 'Monthly reminder',
+            'time' => '08:30',
+            'to' => 'notify@example.com',
+            'type_mode' => 'month',
+        ])->assertSessionHasErrors(['month']);
+
+        $this->actingAs($user)->post(route('reminders.store'), [
+            'title' => 'Weekly reminder',
+            'time' => '08:30',
+            'to' => 'notify@example.com',
+            'type_mode' => 'week',
+        ])->assertSessionHasErrors(['week']);
+
+        $this->actingAs($user)->post(route('reminders.store'), [
+            'title' => 'One-time reminder',
+            'time' => '08:30',
+            'to' => 'notify@example.com',
+            'type_mode' => 'once',
+        ])->assertSessionHasErrors(['once']);
+
+        $this->actingAs($user)->put(route('reminders.update', $reminder), [])
+            ->assertSessionHasErrors(['title', 'time', 'to', 'type_mode']);
+
+        $this->actingAs($user)->put(route('reminders.update', $reminder), [
+            'title' => 'Monthly reminder',
+            'time' => '08:30',
+            'to' => 'notify@example.com',
+            'type_mode' => 'month',
+        ])->assertSessionHasErrors(['month']);
+    }
+
+    public function test_store_and_update_accept_daily_and_one_time_repeat_types(): void
+    {
+        $user = $this->createUserWithCurrentTeam();
+
+        $this->actingAs($user)->post(route('reminders.store'), [
+            'title' => 'Daily reminder',
+            'time' => '08:30',
+            'to' => 'notify@example.com',
+            'type_mode' => 'day',
+        ])->assertRedirect(route('reminders.index'));
+
+        $this->assertDatabaseHas('reminders', [
+            'title' => 'Daily reminder',
+            'type' => 'day:',
+            'team_id' => $user->currentTeam->id,
+        ]);
+
+        $reminder = Reminder::query()->where('title', 'Daily reminder')->firstOrFail();
+
+        $this->actingAs($user)->put(route('reminders.update', $reminder), [
+            'title' => 'One-time reminder',
+            'time' => '09:00',
+            'to' => 'notify@example.com',
+            'type_mode' => 'once',
+            'once' => '2026-05-01',
+        ])->assertSessionHas('success', '更新完了');
+
+        $this->assertDatabaseHas('reminders', [
+            'id' => $reminder->id,
+            'title' => 'One-time reminder',
+            'type' => 'once:2026-05-01',
+        ]);
+    }
+
     private function createUserWithCurrentTeam(): User
     {
         $user = User::factory()->withPersonalTeam()->create();
