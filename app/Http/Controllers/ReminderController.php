@@ -43,33 +43,11 @@ class ReminderController extends Controller
      */
     public function store(Request $request)
     {
-        $request->validate([
-            'title' => 'required|string',
-            'description' => 'nullable|string',
-            'time' => 'required',
-            'to' => 'required|email',
-            'type_mode' => 'required',
-            'month' => 'required_if:type_mode,month',
-            'week' => 'required_if:type_mode,week',
-            'once' => 'required_if:type_mode,once',
-        ]);
+        $request->validate($this->validationRules());
 
-        $data = $request->only(['title', 'description', 'time', 'to']);
-        $type = $request->get('type_mode').':';
-
-        if ($request->get('type_mode') === 'month') {
-            $type .= $request->get('month');
-        } elseif ($request->get('type_mode') === 'week') {
-            $type .= implode(',', $request->get('week'));
-        } elseif ($request->get('type_mode') === 'once') {
-            $type .= $request->get('once');
-        }
-        $data = array_merge($data, [
-            'type' => $type,
+        Reminder::create(array_merge($this->reminderAttributes($request), [
             'team_id' => Auth::user()->currentTeam->id,
-        ]);
-
-        Reminder::create($data);
+        ]));
 
         return redirect()->to(route('reminders.index'))->with('success', '作成完了');
     }
@@ -120,33 +98,9 @@ class ReminderController extends Controller
             return abort(403);
         }
 
-        $request->validate([
-            'title' => 'required|string',
-            'description' => 'nullable|string',
-            'time' => 'required',
-            'to' => 'required|email',
-            'type_mode' => 'required',
-            'month' => 'required_if:type_mode,month',
-            'week' => 'required_if:type_mode,week',
-            'once' => 'required_if:type_mode,once',
-        ]);
+        $request->validate($this->validationRules());
 
-        $data = $request->only(['title', 'description', 'time', 'to']);
-
-        $type = $request->get('type_mode').':';
-
-        if ($request->get('type_mode') === 'month') {
-            $type .= $request->get('month');
-        } elseif ($request->get('type_mode') === 'week') {
-            $type .= implode(',', $request->get('week'));
-        } elseif ($request->get('type_mode') === 'once') {
-            $type .= $request->get('once');
-        }
-        $data = array_merge($data, [
-            'type' => $type,
-        ]);
-
-        $reminder->update($data);
+        $reminder->update($this->reminderAttributes($request));
 
         return back()->with('success', '更新完了');
     }
@@ -195,5 +149,41 @@ class ReminderController extends Controller
         }
 
         return back()->with('success', 'インポートデータの登録が完了しました');
+    }
+
+    /** @return array<string, string> */
+    private function validationRules(): array
+    {
+        return [
+            'title' => 'required|string',
+            'description' => 'nullable|string',
+            'time' => 'required',
+            'to' => 'required|email',
+            'type_mode' => 'required',
+            'month' => 'required_if:type_mode,month',
+            'week' => 'required_if:type_mode,week',
+            'once' => 'required_if:type_mode,once',
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function reminderAttributes(Request $request): array
+    {
+        return array_merge($request->only(['title', 'description', 'time', 'to']), [
+            'type' => $this->buildRepeatType($request),
+        ]);
+    }
+
+    private function buildRepeatType(Request $request): string
+    {
+        $typeMode = $request->get('type_mode');
+        $type = $typeMode.':';
+
+        return match ($typeMode) {
+            'month' => $type.$request->get('month'),
+            'week' => $type.implode(',', $request->get('week')),
+            'once' => $type.$request->get('once'),
+            default => $type,
+        };
     }
 }
