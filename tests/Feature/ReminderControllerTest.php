@@ -7,6 +7,7 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ReminderControllerTest extends TestCase
@@ -268,6 +269,118 @@ class ReminderControllerTest extends TestCase
         $this->assertNull(
             Reminder::query()->where('title', 'Imported reminder')->firstOrFail()->compleded_at
         );
+    }
+
+    public function test_import_rejects_missing_file_with_validation_error(): void
+    {
+        $user = $this->createUserWithCurrentTeam();
+
+        $this->actingAs($user)
+            ->post(route('reminders.import'))
+            ->assertSessionHasErrors(['json']);
+
+        $this->assertDatabaseCount('reminders', 0);
+    }
+
+    #[DataProvider('invalidImportPayloadProvider')]
+    public function test_import_rejects_malformed_or_type_confused_payloads(string $content): void
+    {
+        $user = $this->createUserWithCurrentTeam();
+        $file = UploadedFile::fake()->createWithContent('reminders.json', $content);
+
+        $this->actingAs($user)
+            ->post(route('reminders.import'), ['json' => $file])
+            ->assertSessionHasErrors(['json']);
+
+        $this->assertDatabaseCount('reminders', 0);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function invalidImportPayloadProvider(): array
+    {
+        return [
+            'invalid json' => ['{not json'],
+            'json object instead of list' => [json_encode(['title' => 'Injected'], JSON_THROW_ON_ERROR)],
+            'scalar json' => ['123'],
+            'array values for scalar fields' => [json_encode([
+                [
+                    'title' => ['Injected'],
+                    'description' => 'desc',
+                    'time' => '08:00',
+                    'to' => 'notify@example.com',
+                    'type' => 'day:',
+                ],
+            ], JSON_THROW_ON_ERROR)],
+            'invalid nested record' => [json_encode([
+                [
+                    'title' => 'Valid record',
+                    'description' => null,
+                    'time' => '08:00',
+                    'to' => 'notify@example.com',
+                    'type' => 'day:',
+                ],
+                'not-an-object',
+            ], JSON_THROW_ON_ERROR)],
+            'invalid email' => [json_encode([
+                [
+                    'title' => 'Bad email',
+                    'description' => null,
+                    'time' => '08:00',
+                    'to' => ['notify@example.com'],
+                    'type' => 'day:',
+                ],
+            ], JSON_THROW_ON_ERROR)],
+            'invalid time' => [json_encode([
+                [
+                    'title' => 'Bad time',
+                    'description' => null,
+                    'time' => 'not-a-time',
+                    'to' => 'notify@example.com',
+                    'type' => 'day:',
+                ],
+            ], JSON_THROW_ON_ERROR)],
+            'too many records' => [json_encode(
+                array_fill(0, 1001, [
+                    'title' => 'Bulk reminder',
+                    'description' => null,
+                    'time' => '08:00',
+                    'to' => 'notify@example.com',
+                    'type' => 'day:',
+                ]),
+                JSON_THROW_ON_ERROR
+            )],
+        ];
+    }
+
+    public function test_import_preserves_current_team_and_discards_untrusted_attributes(): void
+    {
+        $user = $this->createUserWithCurrentTeam();
+        $otherTeam = Team::factory()->create();
+
+        $file = UploadedFile::fake()->createWithContent('reminders.json', json_encode([
+            [
+                'id' => 999,
+                'title' => 'Clean import',
+                'description' => 'Safe description',
+                'time' => '08:30',
+                'to' => 'notify@example.com',
+                'type' => 'once:2027-01-01',
+                'compleded_at' => '2020-01-01 00:00:00',
+                'team_id' => $otherTeam->id,
+                'created_at' => '2020-01-01 00:00:00',
+                'updated_at' => '2020-01-01 00:00:00',
+            ],
+        ], JSON_THROW_ON_ERROR));
+
+        $this->actingAs($user)
+            ->post(route('reminders.import'), ['json' => $file])
+            ->assertSessionHas('success', 'インポートデータの登録が完了しました');
+
+        $reminder = Reminder::query()->where('title', 'Clean import')->firstOrFail();
+        $this->assertSame($user->currentTeam->id, $reminder->team_id);
+        $this->assertNull($reminder->compleded_at);
+        $this->assertNotSame(999, $reminder->id);
+        $this->assertSame('once:2027-01-01', $reminder->type);
     }
 
     public function test_store_and_update_validate_required_fields_and_type_specific_fields(): void

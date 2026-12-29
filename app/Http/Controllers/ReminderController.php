@@ -5,6 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Reminder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+use JsonException;
 
 class ReminderController extends Controller
 {
@@ -135,18 +139,50 @@ class ReminderController extends Controller
 
     public function import(Request $request)
     {
-        $file = $request->file('json');
-        $content = file_get_contents($file->getRealPath());
-        $json = json_decode($content);
+        $request->validate([
+            'json' => ['required', 'file', 'max:2048'],
+        ]);
 
-        foreach ($json as $obj) {
-            $data = (array) $obj;
-            unset($data['id']);
-            unset($data['compleded_at']);
-            $data['team_id'] = Auth::user()->currentTeam->id;
-
-            Reminder::create($data);
+        try {
+            $records = json_decode(
+                (string) file_get_contents($request->file('json')->getRealPath()),
+                true,
+                512,
+                JSON_THROW_ON_ERROR
+            );
+        } catch (JsonException) {
+            throw ValidationException::withMessages(['json' => 'インポートファイルは有効な JSON ではありません。']);
         }
+
+        if (! is_array($records) || ! array_is_list($records) || count($records) > 1000) {
+            throw ValidationException::withMessages(['json' => 'インポートデータの形式または件数が不正です。']);
+        }
+
+        $teamId = Auth::user()->currentTeam->id;
+
+        DB::transaction(function () use ($records, $teamId): void {
+            foreach ($records as $record) {
+                if (! is_array($record)) {
+                    throw ValidationException::withMessages(['json' => 'インポートデータの形式が不正です。']);
+                }
+
+                try {
+                    $validated = Validator::make($record, [
+                        'title' => ['required', 'string', 'max:255'],
+                        'description' => ['nullable', 'string', 'max:10000'],
+                        'time' => ['required', 'date_format:H:i,H:i:s'],
+                        'to' => ['required', 'email', 'max:255'],
+                        'type' => ['required', 'string', 'max:255'],
+                    ])->validate();
+                } catch (ValidationException $exception) {
+                    throw ValidationException::withMessages([
+                        'json' => $exception->validator->errors()->first(),
+                    ]);
+                }
+
+                Reminder::create(array_merge($validated, ['team_id' => $teamId]));
+            }
+        });
 
         return back()->with('success', 'インポートデータの登録が完了しました');
     }
