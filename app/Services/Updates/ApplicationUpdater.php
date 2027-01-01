@@ -15,6 +15,7 @@ class ApplicationUpdater
     public function __construct(
         protected UpdatePackageService $packages,
         protected UpdateStateStore $state,
+        protected UpdateFilesystem $filesystem = new UpdateFilesystem,
     ) {}
 
     /**
@@ -262,7 +263,7 @@ class ApplicationUpdater
     protected function createBackup(array $manifest): string
     {
         $directory = storage_path('app/updates/backups/'.now()->format('YmdHis').'-'.bin2hex(random_bytes(3)));
-        $this->ensureDirectory($directory.'/files');
+        $this->filesystem->ensureDirectory($directory.'/files');
         $paths = $this->managedUpdatePaths($manifest);
         $existing = [];
         $missing = [];
@@ -399,7 +400,7 @@ class ApplicationUpdater
             throw new RuntimeException("コピー元ファイルがありません: {$source}");
         }
 
-        $this->ensureDirectory(dirname($target));
+        $this->filesystem->ensureDirectory(dirname($target));
         $destination = $atomic ? $target.'.update-tmp' : $target;
 
         if (! copy($source, $destination)) {
@@ -419,7 +420,7 @@ class ApplicationUpdater
 
     protected function acquireLock(): void
     {
-        $this->ensureDirectory(storage_path('app/updates'));
+        $this->filesystem->ensureDirectory(storage_path('app/updates'));
         $this->lock = fopen(storage_path('app/updates/update.lock'), 'c+');
 
         if ($this->lock === false || ! flock($this->lock, LOCK_EX | LOCK_NB)) {
@@ -444,32 +445,13 @@ class ApplicationUpdater
         $this->state->log('Step: '.$step);
     }
 
-    protected function ensureDirectory(string $directory): void
-    {
-        if (! is_dir($directory) && ! mkdir($directory, 0750, true) && ! is_dir($directory)) {
-            throw new RuntimeException("ディレクトリを作成できません: {$directory}");
-        }
-    }
-
     protected function pruneBackups(): void
     {
         $backups = glob(storage_path('app/updates/backups/*'), GLOB_ONLYDIR) ?: [];
         rsort($backups);
 
         foreach (array_slice($backups, max(1, (int) config('update.backup_keep'))) as $backup) {
-            $this->removeDirectory($backup);
+            $this->filesystem->removeDirectory($backup);
         }
-    }
-
-    protected function removeDirectory(string $directory): void
-    {
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::CHILD_FIRST
-        );
-        foreach ($iterator as $item) {
-            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
-        }
-        rmdir($directory);
     }
 }

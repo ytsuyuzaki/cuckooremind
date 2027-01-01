@@ -9,6 +9,8 @@ use ZipArchive;
 
 class UpdatePackageService
 {
+    public function __construct(protected UpdateFilesystem $filesystem = new UpdateFilesystem) {}
+
     /**
      * @param  array<string, mixed>  $release
      * @return array{archive: string, staging: string, manifest: array<string, mixed>}
@@ -27,7 +29,7 @@ class UpdatePackageService
 
         $this->assertAllowedUrl((string) $asset['url']);
         $directory = storage_path('app/updates/downloads');
-        $this->ensureDirectory($directory);
+        $this->filesystem->ensureDirectory($directory);
         $archive = $directory.'/'.basename((string) $asset['name']);
 
         $response = Http::withOptions([
@@ -64,8 +66,8 @@ class UpdatePackageService
 
         try {
             $this->verifyDigest($archive, $asset, $release);
-            $this->removeDirectory($staging);
-            $this->ensureDirectory($staging);
+            $this->filesystem->removeDirectory($staging);
+            $this->filesystem->ensureDirectory($staging);
             $manifest = $this->extractAndValidate($archive, $staging, (string) $release['version']);
 
             return compact('archive', 'staging', 'manifest');
@@ -100,7 +102,7 @@ class UpdatePackageService
             @unlink($package['archive']);
         }
         if (isset($package['staging']) && is_dir($package['staging'])) {
-            $this->removeDirectory($package['staging']);
+            $this->filesystem->removeDirectory($package['staging']);
         }
     }
 
@@ -284,30 +286,5 @@ class UpdatePackageService
                 $this->assertAllowedUrl((string) $uri);
             },
         ];
-    }
-
-    protected function ensureDirectory(string $directory): void
-    {
-        if (! is_dir($directory) && ! mkdir($directory, 0750, true) && ! is_dir($directory)) {
-            throw new RuntimeException("ディレクトリを作成できません: {$directory}");
-        }
-    }
-
-    protected function removeDirectory(string $directory): void
-    {
-        if (! is_dir($directory)) {
-            return;
-        }
-
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::CHILD_FIRST
-        );
-
-        foreach ($iterator as $item) {
-            $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
-        }
-
-        rmdir($directory);
     }
 }
