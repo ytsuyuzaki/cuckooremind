@@ -30,20 +30,22 @@ class Send extends Command
     {
         $now = now();
         $now->second(0);
-        Reminder::query()->chunkById(100, function ($reminders) use ($now) {
-            foreach ($reminders as $reminder) {
-                if (! $reminder->next_send) {
-                    continue;
-                }
-                if ($now < $reminder->next_send) {
-                    continue;
-                }
+        Reminder::query()
+            ->where('time', '<=', $now->format('H:i').':59')
+            ->chunkById(100, function ($reminders) use ($now) {
+                foreach ($reminders as $reminder) {
+                    if (! $reminder->next_send) {
+                        continue;
+                    }
+                    if ($now < $reminder->next_send) {
+                        continue;
+                    }
 
-                Notification::route('mail', $reminder->to)
-                    ->notify(new SendMail($reminder));
-                $reminder->compleded_at = $now;
-                $reminder->save();
-            }
-        });
+                    Notification::route('mail', $reminder->to)
+                        ->notify(new SendMail($reminder));
+                    $reminder->compleded_at = $now;
+                    $reminder->save();
+                }
+            });
     }
 }
