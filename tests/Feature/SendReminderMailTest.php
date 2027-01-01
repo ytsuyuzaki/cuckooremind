@@ -155,6 +155,61 @@ class SendReminderMailTest extends TestCase
         $this->assertTrue($reminders['completed']->fresh()->compleded_at->equalTo('2026-03-30 10:00:00'));
     }
 
+    public function test_overdue_reminders_with_later_time_of_day_are_still_sent(): void
+    {
+        // 2026-04-22 は水曜日。今週の月曜日 (04-20) と今月 5 日は過去日。
+        $this->travelTo(now()->create(2026, 4, 22, 10, 0, 34));
+
+        Notification::fake();
+
+        $team = Team::factory()->create();
+        $recipes = [
+            'overdue-once' => ['time' => '23:00', 'type' => 'once:2026-04-21', 'updated_at' => '2026-04-19 08:00:00'],
+            'overdue-week' => ['time' => '23:00', 'type' => 'week:1', 'updated_at' => '2026-04-19 08:00:00'],
+            'overdue-week-null-updated' => ['time' => '23:00', 'type' => 'week:1', 'updated_at' => null],
+            'overdue-month' => ['time' => '23:00', 'type' => 'month:5', 'updated_at' => '2026-04-01 08:00:00'],
+            'future-week' => ['time' => '23:00', 'type' => 'week:5', 'updated_at' => '2026-04-19 08:00:00'],
+            'future-month' => ['time' => '23:00', 'type' => 'month:25', 'updated_at' => '2026-04-01 08:00:00'],
+            'future-once' => ['time' => '23:00', 'type' => 'once:2026-04-23', 'updated_at' => '2026-04-19 08:00:00'],
+        ];
+
+        $reminders = [];
+        foreach ($recipes as $name => $recipe) {
+            $updatedAt = $recipe['updated_at'];
+            unset($recipe['updated_at']);
+            $reminders[$name] = Reminder::query()->create(array_merge([
+                'team_id' => $team->id,
+                'title' => $name,
+                'description' => null,
+                'to' => $name.'@example.com',
+            ], $recipe));
+            $reminders[$name]->forceFill(['updated_at' => $updatedAt]);
+            $reminders[$name]->timestamps = false;
+            $reminders[$name]->save();
+        }
+
+        $this->artisan('app:send')->assertExitCode(0);
+
+        $sentTo = [];
+        Notification::assertSentOnDemand(SendMail::class, function (SendMail $notification, array $channels, AnonymousNotifiable $notifiable) use (&$sentTo) {
+            $sentTo[] = $notifiable->routes['mail'];
+
+            return $channels === ['mail'];
+        });
+        sort($sentTo);
+        $this->assertSame([
+            'overdue-month@example.com',
+            'overdue-once@example.com',
+            'overdue-week-null-updated@example.com',
+            'overdue-week@example.com',
+        ], $sentTo);
+        Notification::assertSentOnDemandTimes(SendMail::class, 4);
+
+        foreach (['future-week', 'future-month', 'future-once'] as $name) {
+            $this->assertNull($reminders[$name]->fresh()->compleded_at);
+        }
+    }
+
     public function test_does_not_hydrate_reminders_with_future_send_times(): void
     {
         $this->travelTo(now()->create(2026, 3, 30, 10, 0, 34));
