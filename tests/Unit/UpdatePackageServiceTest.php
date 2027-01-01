@@ -2,6 +2,7 @@
 
 namespace Tests\Unit;
 
+use App\Services\Updates\UpdateFilesystem;
 use App\Services\Updates\UpdatePackageService;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -22,17 +23,9 @@ class UpdatePackageServiceTest extends TestCase
 
     protected function tearDown(): void
     {
+        $filesystem = app(UpdateFilesystem::class);
         foreach ($this->directories as $directory) {
-            if (is_dir($directory)) {
-                $iterator = new \RecursiveIteratorIterator(
-                    new \RecursiveDirectoryIterator($directory, \FilesystemIterator::SKIP_DOTS),
-                    \RecursiveIteratorIterator::CHILD_FIRST
-                );
-                foreach ($iterator as $item) {
-                    $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
-                }
-                rmdir($directory);
-            }
+            $filesystem->removeDirectory($directory);
         }
         parent::tearDown();
     }
@@ -79,6 +72,8 @@ class UpdatePackageServiceTest extends TestCase
         $this->assertSame(self::PACKAGE_VERSION, $package['manifest']['version']);
         $this->assertFileExists($package['staging'].'/app/example.php');
         $service->cleanup($package);
+        $this->assertFileDoesNotExist($package['archive']);
+        $this->assertDirectoryDoesNotExist($package['staging']);
     }
 
     public function test_it_rejects_an_untrusted_download_host(): void
